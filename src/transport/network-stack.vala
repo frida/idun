@@ -61,6 +61,8 @@ namespace Idun {
 		public abstract void socket_connect (InetSocketAddress address, Cancellable? cancellable) throws Efni.Error;
 	}
 
+	internal delegate Socket SocketFactory (SocketFamily family, SocketType type) throws Efni.Error;
+
 	public sealed class SystemNetworkStack : Object, NetworkStack {
 		public InetAddress listener_ip {
 			get {
@@ -76,17 +78,23 @@ namespace Idun {
 
 		private InetAddress _listener_ip;
 		private uint _scope_id;
+		private SocketFactory create_socket;
 
 		public SystemNetworkStack (InetAddress listener_ip, uint scope_id) {
+			this.with_socket_factory (listener_ip, scope_id, create_system_socket);
+		}
+
+		internal SystemNetworkStack.with_socket_factory (InetAddress listener_ip, uint scope_id, owned SocketFactory factory) {
 			_listener_ip = listener_ip;
 			_scope_id = scope_id;
+			create_socket = (owned) factory;
 		}
 
 		public async IOStream open_tcp_connection (InetSocketAddress address, Cancellable? cancellable) throws Efni.Error, IOError {
-			SocketConnection connection;
+			var connection = SocketConnection.factory_create_connection (create_socket (address.get_family (), STREAM));
+
 			try {
-				var client = new SocketClient ();
-				connection = yield client.connect_async (address, cancellable);
+				yield connection.connect_async (address, cancellable);
 			} catch (GLib.Error e) {
 				if (e is IOError.CONNECTION_REFUSED)
 					throw new Efni.Error.SERVER_NOT_RUNNING ("%s", e.message);
@@ -99,9 +107,12 @@ namespace Idun {
 		}
 
 		public UdpSocket create_udp_socket () throws Efni.Error {
+			return new SystemUdpSocket (create_socket (IPV6, DATAGRAM));
+		}
+
+		private static Socket create_system_socket (SocketFamily family, SocketType type) throws Efni.Error {
 			try {
-				var handle = new Socket (IPV6, DATAGRAM, UDP);
-				return new SystemUdpSocket (handle);
+				return new Socket (family, type, DEFAULT);
 			} catch (GLib.Error e) {
 				throw new Efni.Error.NOT_SUPPORTED ("%s", e.message);
 			}
