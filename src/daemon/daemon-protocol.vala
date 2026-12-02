@@ -31,11 +31,15 @@ namespace Idun {
 		public abstract Socket open_udp_socket (string udid, out string local_address, out uint16 local_port,
 			Cancellable? cancellable, BusName? sender) throws GLib.Error;
 #endif
+#if LINUX
+		public abstract Socket create_socket (SocketFamily family, SocketType type, Cancellable? cancellable, BusName? sender)
+			throws GLib.Error;
+#endif
 		public abstract async void shutdown (Cancellable? cancellable, BusName? sender) throws GLib.Error;
 	}
 
 	namespace Daemon {
-		public const uint PROTOCOL_VERSION = 2;
+		public const uint PROTOCOL_VERSION = 3;
 		public const string BUS_NAME = "org.freedesktop.Idun1";
 		public const string OBJECT_PATH = "/org/freedesktop/Idun1";
 
@@ -120,6 +124,9 @@ namespace Idun {
 #else
 			description["transport"] = (netstack is LwipNetworkStack) ? "relay" : "direct";
 #endif
+#if LINUX
+			description["network-namespace"] = query_network_namespace ();
+#endif
 
 			return description;
 		}
@@ -131,6 +138,14 @@ namespace Idun {
 		public ServiceDirectory deserialize_directory (Variant serialized) {
 			return new ServiceDirectory (new Variant.from_bytes (VariantType.VARDICT, serialized.get_data_as_bytes (), false));
 		}
+
+#if LINUX
+		public uint64 query_network_namespace () {
+			Posix.Stat st;
+			Posix.stat ("/proc/self/ns/net", out st);
+			return st.st_ino;
+		}
+#endif
 
 #if WINDOWS
 		public uint8[] hand_over_socket (Socket socket, uint process_id) throws Efni.Error {

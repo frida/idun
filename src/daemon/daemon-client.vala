@@ -350,10 +350,17 @@ namespace Idun {
 
 			var local_address = new InetAddress.from_string (description["local-address"].get_string ());
 			uint scope_id = description["scope-id"].get_uint32 ();
-			if (description["transport"].get_string () == "direct")
-				_netstack = new SystemNetworkStack (local_address, scope_id);
-			else
+			if (description["transport"].get_string () == "relay")
 				_netstack = new DaemonRelayNetworkStack (udid, service, local_address, scope_id, remote_address);
+#if LINUX
+			else if (description["network-namespace"].get_uint64 () != Daemon.query_network_namespace ()) {
+				var daemon = service;
+				_netstack = new SystemNetworkStack.with_socket_factory (local_address, scope_id,
+					(family, type) => create_daemon_socket (daemon, family, type));
+			}
+#endif
+			else
+				_netstack = new SystemNetworkStack (local_address, scope_id);
 
 			_directory = Daemon.deserialize_directory (description["directory"]);
 		}
@@ -389,6 +396,18 @@ namespace Idun {
 				Daemon.throw_remote_error (e);
 			}
 		}
+
+#if LINUX
+		private static Socket create_daemon_socket (DaemonService daemon, SocketFamily family, SocketType type)
+				throws Efni.Error {
+			try {
+				return daemon.create_socket (family, type, null, null);
+			} catch (GLib.Error e) {
+				DBusError.strip_remote_error (e);
+				throw new Efni.Error.TRANSPORT ("%s", e.message);
+			}
+		}
+#endif
 	}
 
 	private sealed class DaemonRelayNetworkStack : Object, NetworkStack {

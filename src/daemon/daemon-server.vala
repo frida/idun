@@ -459,6 +459,13 @@ namespace Idun {
 				return server.open_udp_socket (udid, out local_address, out local_port);
 			}
 #endif
+#if LINUX
+			public Socket create_socket (SocketFamily family, SocketType type, Cancellable? cancellable, BusName? sender)
+					throws GLib.Error {
+				server.track_bus_client (sender);
+				return new Socket (family, type, DEFAULT);
+			}
+#endif
 
 			public async void shutdown (Cancellable? cancellable, BusName? sender) throws GLib.Error {
 				server.stop_listening ();
