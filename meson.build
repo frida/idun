@@ -26,7 +26,7 @@ optimize_for_prod = ndebug == 'true' or (ndebug == 'if-release' and not get_opti
 
 glib_dep = dependency('glib-2.0')
 if glib_dep.type_name() == 'internal'
-  have_shared_glib = get_option('default_library') != 'static'
+  have_shared_glib = not subproject('glib').get_variable('glib_build_static_only')
 else
   glib_flavor_src = '''
 #include <glib.h>
