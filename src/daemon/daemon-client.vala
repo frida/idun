@@ -340,6 +340,8 @@ namespace Idun {
 		private NetworkStack? _netstack;
 		private ServiceDirectory? _directory;
 
+		private const uint CONNECT_TIMEOUT = 5000;
+
 		public DaemonTunnel (string udid, DaemonService service, HashTable<string, Variant> description) {
 			Object (udid: udid, service: service);
 
@@ -371,7 +373,7 @@ namespace Idun {
 		}
 
 		public async IOStream open_tcp_connection (uint16 port, Cancellable? cancellable) throws Efni.Error, IOError {
-			return yield _netstack.open_tcp_connection (make_remote_address (port), cancellable);
+			return yield _netstack.open_tcp_connection_with_timeout (make_remote_address (port), CONNECT_TIMEOUT, cancellable);
 		}
 
 		public UdpSocket create_udp_socket () throws Efni.Error {

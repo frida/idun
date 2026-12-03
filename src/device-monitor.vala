@@ -576,7 +576,7 @@ namespace Idun {
 					var stream = yield tunnel.open_tcp_connection (port, cancellable);
 					return new TcpChannel () { stream = stream, kind = TUNNEL };
 				} catch (Efni.Error e) {
-					if (e is Efni.Error.SERVER_NOT_RUNNING || e is Efni.Error.TRANSPORT)
+					if (e is Efni.Error.SERVER_NOT_RUNNING || e is Efni.Error.TRANSPORT || e is Efni.Error.TIMED_OUT)
 						pending_error = e;
 					else
 						throw e;
