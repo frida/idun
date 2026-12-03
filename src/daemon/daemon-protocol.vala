@@ -80,6 +80,17 @@ namespace Idun {
 #endif
 		}
 
+#if !WINDOWS
+		public void check_control_path_length (string control_path) throws Efni.Error {
+			size_t max_length = new UnixSocketAddress (control_path).get_path_len ();
+			if (control_path.length > max_length) {
+				throw new Efni.Error.INVALID_ARGUMENT ("Control path '%s' is too long for a Unix socket " +
+					"(%d bytes, at most %zu); point XDG_RUNTIME_DIR at a shorter directory",
+					control_path, control_path.length, max_length);
+			}
+		}
+#endif
+
 		public string query_installed_path () {
 			string module_dir = Path.get_dirname (_query_library_path ());
 

@@ -82,7 +82,11 @@ namespace Idun {
 		}
 
 		private static async DaemonClient? try_open_control_path (Cancellable? cancellable) throws Efni.Error, IOError {
-			string? address = Daemon.read_endpoint_address (Daemon.query_control_path ());
+			string control_path = Daemon.query_control_path ();
+#if !WINDOWS
+			Daemon.check_control_path_length (control_path);
+#endif
+			string? address = Daemon.read_endpoint_address (control_path);
 			if (address == null)
 				return null;
 			return yield try_open_endpoint (address, cancellable);

@@ -58,6 +58,9 @@ namespace Idun {
 		}
 
 		public async void start (Cancellable? cancellable) throws Efni.Error, IOError {
+#if !WINDOWS
+			Daemon.check_control_path_length (control_path);
+#endif
 			yield prepare_control_path (cancellable);
 
 			try {
