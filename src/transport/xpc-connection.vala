@@ -30,6 +30,7 @@ namespace Idun {
 		private uint next_message_id = 1;
 
 		private bool is_processing_messages;
+		private bool is_sending = false;
 
 		private ByteArray? send_queue;
 		private Source? send_source;
@@ -281,6 +282,10 @@ namespace Idun {
 		}
 
 		private void maybe_send_pending () {
+			if (is_sending)
+				return;
+			is_sending = true;
+
 			while (session.want_write ()) {
 				bool would_block = send_source != null && send_queue == null;
 				if (would_block)
@@ -288,6 +293,8 @@ namespace Idun {
 
 				session.send ();
 			}
+
+			is_sending = false;
 		}
 
 		private async void process_incoming_messages () {
@@ -487,9 +494,7 @@ namespace Idun {
 						op = submissions.poll_head ();
 						if (op == null)
 							break;
-						op.state = ERROR;
-						op.error_code = (NGHttp2.ErrorCode) result;
-						op.callback ();
+						op.complete (ERROR, (NGHttp2.ErrorCode) result);
 					}
 					current_submission = null;
 					return;
@@ -517,15 +522,23 @@ namespace Idun {
 			}
 
 			public void on_data_frame_send () {
-				submissions.poll_head ().complete (SUBMITTED);
-				current_submission = null;
-
-				maybe_submit_data ();
+				var op = current_submission;
+				if (op == null || op.cursor != op.bytes.get_size ())
+					return;
+				finish_current_submission (SUBMITTED);
 			}
 
 			public void on_data_frame_not_send (NGHttp2.ErrorCode lib_error_code) {
-				submissions.poll_head ().complete (ERROR, lib_error_code);
+				if (current_submission == null)
+					return;
+				finish_current_submission (ERROR, lib_error_code);
+			}
+
+			private void finish_current_submission (SubmitOperation.State state, NGHttp2.ErrorCode error_code = -1) {
+				var op = submissions.poll_head ();
 				current_submission = null;
+
+				op.complete (state, error_code);
 
 				maybe_submit_data ();
 			}
@@ -556,7 +569,13 @@ namespace Idun {
 						return;
 					state = new_state;
 					error_code = err;
-					callback ();
+
+					var source = new IdleSource ();
+					source.set_callback (() => {
+						callback ();
+						return Source.REMOVE;
+					});
+					source.attach (MainContext.get_thread_default ());
 				}
 			}
 
