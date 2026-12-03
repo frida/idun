@@ -234,6 +234,7 @@ namespace Idun {
 		private string _name;
 		private Variant? _icon;
 		private DaemonService service;
+		private DaemonTunnel? tunnel;
 		private Promise<Tunnel?>? tunnel_request;
 
 		public DaemonTransport (HashTable<string, Variant> description, DaemonService service) {
@@ -258,25 +259,35 @@ namespace Idun {
 					cancellable.set_error_if_cancelled ();
 				}
 			}
-			tunnel_request = new Promise<Tunnel?> ();
+			var request = new Promise<Tunnel?> ();
+			tunnel_request = request;
 
 			try {
-				var tunnel = new DaemonTunnel (udid, service);
-				yield tunnel.open (cancellable);
+				HashTable<string, Variant> description;
+				try {
+					description = yield service.open_tunnel (udid, cancellable, null);
+				} catch (GLib.Error e) {
+					Daemon.throw_remote_error (e);
+				}
 
-				tunnel_request.resolve (tunnel);
+				if (tunnel == null || tunnel.opened_at != description["opened-at"].get_int64 ())
+					tunnel = new DaemonTunnel (udid, service, description);
+
+				request.resolve (tunnel);
 
 				return tunnel;
 			} catch (GLib.Error e) {
+				tunnel = null;
+
 				if (e is Efni.Error.NOT_SUPPORTED) {
-					tunnel_request.resolve (null);
-					tunnel_request = null;
+					request.resolve (null);
 					return null;
 				}
-				tunnel_request.reject (e);
-				tunnel_request = null;
+				request.reject (e);
 
 				throw_api_error (e);
+			} finally {
+				tunnel_request = null;
 			}
 		}
 	}
@@ -329,17 +340,8 @@ namespace Idun {
 		private NetworkStack? _netstack;
 		private ServiceDirectory? _directory;
 
-		public DaemonTunnel (string udid, DaemonService service) {
+		public DaemonTunnel (string udid, DaemonService service, HashTable<string, Variant> description) {
 			Object (udid: udid, service: service);
-		}
-
-		public async void open (Cancellable? cancellable) throws Efni.Error, IOError {
-			HashTable<string, Variant> description;
-			try {
-				description = yield service.open_tunnel (udid, cancellable, null);
-			} catch (GLib.Error e) {
-				Daemon.throw_remote_error (e);
-			}
 
 			remote_address = new InetAddress.from_string (description["remote-address"].get_string ());
 			_rsd_port = description["rsd-port"].get_uint16 ();
