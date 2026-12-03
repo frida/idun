@@ -4,6 +4,7 @@ test_sources = [
   'async-harness.vala',
   'test-plist.vala',
   'test-opack.vala',
+  'test-xpc-connection.vala',
 ]
 
 if build_daemon
