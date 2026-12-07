@@ -178,17 +178,19 @@ namespace Idun {
 			reader.end_member ();
 
 			var features = new Gee.ArrayList<string> ();
-			reader.read_member ("Properties");
-			if (reader.has_member ("Features")) {
-				reader.read_member ("Features");
-				uint n = reader.count_elements ();
-				for (uint i = 0; i != n; i++) {
-					features.add (reader.read_element (i).get_string_value ());
-					reader.end_element ();
+			if (reader.has_member ("Properties")) {
+				reader.read_member ("Properties");
+				if (reader.has_member ("Features")) {
+					reader.read_member ("Features");
+					uint n = reader.count_elements ();
+					for (uint i = 0; i != n; i++) {
+						features.add (reader.read_element (i).get_string_value ());
+						reader.end_element ();
+					}
+					reader.end_member ();
 				}
 				reader.end_member ();
 			}
-			reader.end_member ();
 
 			return new ServiceInfo () {
 				name = identifier,
