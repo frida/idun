@@ -8,6 +8,7 @@ namespace Idun.Test {
 
 		Idun.PlistTest.add_tests ();
 		Idun.OpackTest.add_tests ();
+		Idun.ServiceDirectoryTest.add_tests ();
 		Idun.XpcConnectionTest.add_tests ();
 #if !MACOS
 		Idun.PairCryptoTest.add_tests ();

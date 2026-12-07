@@ -5,6 +5,7 @@ test_sources = [
   'test-plist.vala',
   'test-opack.vala',
   'test-xpc-connection.vala',
+  'test-service-directory.vala',
 ]
 
 if build_daemon
