@@ -127,6 +127,18 @@ namespace Idun {
 			return reader.get_string_value ();
 		}
 
+		public string? query_os_version () {
+			try {
+				var reader = new VariantReader (handshake_body);
+				reader.read_member ("Properties");
+				if (!reader.has_member ("OSVersion"))
+					return null;
+				return reader.read_member ("OSVersion").get_string_value ();
+			} catch (Efni.Error e) {
+				return null;
+			}
+		}
+
 		public ServiceInfo get_service (string identifier) throws Efni.Error {
 			ServiceInfo? service = find_service (identifier);
 			if (service == null)

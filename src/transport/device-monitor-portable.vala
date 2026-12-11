@@ -886,8 +886,15 @@ namespace Idun {
 			}
 		}
 
-		private void on_tunnel_lost () {
-			if (tunnel_request.future.ready)
+		public async void discard_tunnel (Tunnel tunnel, Cancellable? cancellable) throws IOError {
+			if (tunnel_request == null || !tunnel_request.future.ready || tunnel_request.future.value != tunnel)
+				return;
+			tunnel_request = null;
+			yield tunnel.close (cancellable);
+		}
+
+		private void on_tunnel_lost (PortableUsbTunnel tunnel) {
+			if (tunnel_request != null && tunnel_request.future.ready && tunnel_request.future.value == tunnel)
 				tunnel_request = null;
 		}
 	}
@@ -1379,6 +1386,13 @@ namespace Idun {
 
 				throw_api_error (e);
 			}
+		}
+
+		public async void discard_tunnel (Tunnel tunnel, Cancellable? cancellable) throws IOError {
+			if (tunnel_request == null || !tunnel_request.future.ready || tunnel_request.future.value != tunnel)
+				return;
+			tunnel_request = null;
+			yield tunnel.close (cancellable);
 		}
 	}
 
