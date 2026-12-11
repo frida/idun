@@ -98,6 +98,8 @@ namespace Idun {
 		public void stop () {
 			if (state == STOPPED)
 				return;
+			if (system != null)
+				SocketDiag.abort_tcp_connections (system.listener_ip);
 			io_cancellable.cancel ();
 			state = STOPPED;
 		}
@@ -175,6 +177,112 @@ namespace Idun {
 			address[15] = mac[5];
 
 			return new InetAddress.from_bytes (address, IPV6);
+		}
+
+		/**
+		 * Aborts the TCP connections going through an interface that is about to disappear.
+		 *
+		 * Without this, connections made through the interface hang once it is gone: the kernel neither resets
+		 * them nor reports an error, so a pending read waits forever and writes keep being retried for many
+		 * minutes. Destroying them makes their owners see ECONNABORTED right away. Best effort, as this needs
+		 * CAP_NET_ADMIN, which creating the interface required anyway, and a kernel with
+		 * CONFIG_INET_DIAG_DESTROY.
+		 */
+		private class SocketDiag {
+			private const int NETLINK_SOCK_DIAG = 4;
+			private const uint16 SOCK_DIAG_BY_FAMILY = 20;
+			private const uint16 SOCK_DESTROY = 21;
+			private const uint16 NLMSG_ERROR = 2;
+			private const uint16 NLMSG_DONE = 3;
+			private const uint16 NLM_F_REQUEST = 0x1;
+			private const uint16 NLM_F_ACK = 0x4;
+			private const uint16 NLM_F_DUMP = 0x300;
+			private const uint8 IPPROTO_TCP = 6;
+			private const uint32 ALL_STATES_BUT_LISTEN_AND_TIME_WAIT = 0xfff & ~((1 << 10) | (1 << 6));
+
+			private const size_t HEADER_SIZE = 16;
+			private const size_t SOCKET_ID_SIZE = 48;
+			private const size_t SOCKET_ID_SOURCE_OFFSET = 4;
+			private const size_t DIAG_MESSAGE_SOCKET_ID_OFFSET = 4;
+
+			public static void abort_tcp_connections (InetAddress local_address) {
+				if (local_address.family != IPV6)
+					return;
+
+				int fd = Posix.socket (Linux.Socket.AF_NETLINK, Posix.SOCK_RAW, NETLINK_SOCK_DIAG);
+				if (fd == -1)
+					return;
+				Posix.fcntl (fd, Posix.F_SETFD, Posix.FD_CLOEXEC);
+
+				try {
+					foreach (var socket_id in find_tcp_sockets (fd, local_address))
+						destroy_tcp_socket (fd, socket_id);
+				} catch (Efni.Error e) {
+				}
+
+				Posix.close (fd);
+			}
+
+			private static Gee.List<Bytes> find_tcp_sockets (int fd, InetAddress local_address) throws Efni.Error {
+				send (fd, SOCK_DIAG_BY_FAMILY, NLM_F_REQUEST | NLM_F_DUMP, ALL_STATES_BUT_LISTEN_AND_TIME_WAIT,
+					new Bytes (new uint8[SOCKET_ID_SIZE]));
+
+				var wanted_source = new Bytes (local_address.to_bytes ()[:16]);
+				var matches = new Gee.ArrayList<Bytes> ();
+				var response = new uint8[32768];
+				while (true) {
+					ssize_t n = Posix.read (fd, response, response.length);
+					if (n <= 0)
+						throw new Efni.Error.TRANSPORT ("Unable to read sock_diag response");
+
+					var buffer = new Buffer (new Bytes (response[:n]));
+					size_t offset = 0;
+					while (offset + HEADER_SIZE <= n) {
+						uint32 length = buffer.read_uint32 (offset);
+						uint16 type = buffer.read_uint16 (offset + 4);
+						if (length < HEADER_SIZE || offset + length > n)
+							throw new Efni.Error.PROTOCOL ("Malformed sock_diag response");
+
+						if (type == NLMSG_DONE || type == NLMSG_ERROR)
+							return matches;
+
+						if (type == SOCK_DIAG_BY_FAMILY) {
+							size_t id_offset = offset + HEADER_SIZE + DIAG_MESSAGE_SOCKET_ID_OFFSET;
+							var source = buffer.read_bytes (id_offset + SOCKET_ID_SOURCE_OFFSET, 16);
+							if (source.compare (wanted_source) == 0)
+								matches.add (buffer.read_bytes (id_offset, SOCKET_ID_SIZE));
+						}
+
+						offset += (length + 3) & ~3;
+					}
+				}
+			}
+
+			private static void destroy_tcp_socket (int fd, Bytes socket_id) throws Efni.Error {
+				send (fd, SOCK_DESTROY, NLM_F_REQUEST | NLM_F_ACK, ~0U, socket_id);
+
+				var response = new uint8[1024];
+				Posix.read (fd, response, response.length);
+			}
+
+			private static void send (int fd, uint16 type, uint16 flags, uint32 states, Bytes socket_id) throws Efni.Error {
+				var request = new BufferBuilder ()
+					.append_uint32 ((uint32) (HEADER_SIZE + 8 + SOCKET_ID_SIZE))
+					.append_uint16 (type)
+					.append_uint16 (flags)
+					.append_uint32 (1)
+					.append_uint32 (0)
+					.append_uint8 ((uint8) Posix.AF_INET6)
+					.append_uint8 (IPPROTO_TCP)
+					.append_uint8 (0)
+					.append_uint8 (0)
+					.append_uint32 (states)
+					.append_bytes (socket_id)
+					.build ();
+				unowned uint8[] data = request.get_data ();
+				if (Posix.write (fd, data, data.length) != data.length)
+					throw new Efni.Error.TRANSPORT ("Unable to send sock_diag request: %s", strerror (errno));
+			}
 		}
 
 		private class NetlinkSocket {
