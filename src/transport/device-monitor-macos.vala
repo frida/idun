@@ -255,6 +255,9 @@ namespace Idun {
 			}
 		}
 
+		public async void discard_tunnel (Tunnel tunnel, Cancellable? cancellable) throws IOError {
+		}
+
 		private async void ensure_paired (Cancellable? cancellable) throws Efni.Error, IOError {
 			if (_auth_state == "authenticated")
 				return;

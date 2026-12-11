@@ -294,6 +294,18 @@ namespace Idun {
 				tunnel_request = null;
 			}
 		}
+
+		public async void discard_tunnel (Tunnel tunnel, Cancellable? cancellable) throws IOError {
+			if (tunnel != this.tunnel)
+				return;
+			this.tunnel = null;
+
+			try {
+				yield service.discard_tunnel (udid, tunnel.opened_at, cancellable, null);
+			} catch (GLib.Error e) {
+				cancellable.set_error_if_cancelled ();
+			}
+		}
 	}
 
 	private sealed class DaemonTunnel : Object, Tunnel {
