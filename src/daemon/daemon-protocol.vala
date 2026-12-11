@@ -20,6 +20,8 @@ namespace Idun {
 			throws GLib.Error;
 		public abstract async Variant refresh_directory (string udid, Cancellable? cancellable, BusName? sender)
 			throws GLib.Error;
+		public abstract async void discard_tunnel (string udid, int64 opened_at, Cancellable? cancellable, BusName? sender)
+			throws GLib.Error;
 #if WINDOWS
 		public abstract async uint8[] open_tcp_connection (string udid, uint16 port, uint client_pid, Cancellable? cancellable,
 			BusName? sender) throws GLib.Error;
@@ -39,7 +41,7 @@ namespace Idun {
 	}
 
 	namespace Daemon {
-		public const uint PROTOCOL_VERSION = 3;
+		public const uint PROTOCOL_VERSION = 4;
 		public const string BUS_NAME = "org.freedesktop.Idun1";
 		public const string OBJECT_PATH = "/org/freedesktop/Idun1";
 

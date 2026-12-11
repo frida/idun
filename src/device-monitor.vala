@@ -420,6 +420,8 @@ namespace Idun {
 			default = new Gee.TreeSet<Transport> (compare_transports);
 		}
 
+		private const int64 MIN_TUNNEL_AGE_FOR_REPLACEMENT = 5 * TimeSpan.SECOND;
+
 		private const string[] LOCKDOWN_SERVICES_WITHOUT_ESCROW_BAG_SUPPORT = {
 			"com.apple.accessibility.axAuditDaemon.remoteserver",
 			"com.apple.afc",
@@ -464,6 +466,56 @@ namespace Idun {
 			return null;
 		}
 
+		/**
+		 * Resolves a service through the device's tunnel.
+		 *
+		 * iOS 17 snapshots the services when a tunnel opens and keeps serving that snapshot, so services
+		 * published later, such as those from a Developer Disk Image mounted afterwards, only show up on a
+		 * new tunnel. When the service is missing there, the tunnel is replaced and the lookup retried, unless
+		 * the tunnel is too recent to have missed anything.
+		 */
+		public async ServiceInfo resolve_tunnel_service (string[] identifiers, Cancellable? cancellable, out Tunnel tunnel)
+				throws Efni.Error, IOError {
+			Tunnel? current = yield find_tunnel (cancellable);
+			if (current == null)
+				throw new Efni.Error.NOT_SUPPORTED ("Tunnel not available");
+
+			try {
+				var service = yield current.resolve_service (identifiers, cancellable);
+				tunnel = current;
+				return service;
+			} catch (Efni.Error e) {
+				if (!(e is Efni.Error.NOT_SUPPORTED) || !snapshot_may_be_stale (current))
+					throw e;
+			}
+
+			yield discard_tunnel (current, cancellable);
+
+			current = yield find_tunnel (cancellable);
+			if (current == null)
+				throw new Efni.Error.NOT_SUPPORTED ("Tunnel not available");
+
+			var service = yield current.resolve_service (identifiers, cancellable);
+			tunnel = current;
+			return service;
+		}
+
+		private bool snapshot_may_be_stale (Tunnel tunnel) {
+			if (get_monotonic_time () - tunnel.opened_at < MIN_TUNNEL_AGE_FOR_REPLACEMENT)
+				return false;
+
+			string? version = tunnel.directory.query_os_version ();
+			return version != null && version.split (".")[0] == "17";
+		}
+
+		/**
+		 * Closes a tunnel previously returned by find_tunnel(), so that the next call opens a new one.
+		 */
+		public async void discard_tunnel (Tunnel tunnel, Cancellable? cancellable) throws IOError {
+			foreach (var transport in transports.to_array ())
+				yield transport.discard_tunnel (tunnel, cancellable);
+		}
+
 		public async LockdownClient get_lockdown_client (Cancellable? cancellable) throws Efni.Error, IOError {
 			var stream = yield open_lockdown_service ("", cancellable);
 			return new LockdownClient (stream);
@@ -485,7 +537,7 @@ namespace Idun {
 				string[] candidates = (service_name == "")
 					? new string[] { "com.apple.mobile.lockdown.remote.trusted" }
 					: new string[] { service_name, service_name + ".shim.remote" };
-				var service_info = yield tunnel.resolve_service (candidates, cancellable);
+				var service_info = yield resolve_tunnel_service (candidates, cancellable, out tunnel);
 				bool needs_checkin = service_info.name != service_name;
 
 				var stream = yield tunnel.open_tcp_connection (service_info.port, cancellable);
@@ -565,7 +617,7 @@ namespace Idun {
 					throw new Efni.Error.NOT_SUPPORTED ("Unable to resolve port name; tunnel not available");
 				if ((flags & OpenTcpChannelFlags.ALLOW_TUNNEL) == 0)
 					throw new Efni.Error.NOT_SUPPORTED ("Connection to tunnel service not allowed by flags");
-				var service_info = yield tunnel.resolve_service (new string[] { location }, cancellable);
+				var service_info = yield resolve_tunnel_service (new string[] { location }, cancellable, out tunnel);
 				port = service_info.port;
 			}
 
@@ -694,6 +746,7 @@ namespace Idun {
 		}
 
 		public abstract async Tunnel? find_tunnel (UsbmuxDevice? device, Cancellable? cancellable) throws Efni.Error, IOError;
+		public abstract async void discard_tunnel (Tunnel tunnel, Cancellable? cancellable) throws IOError;
 	}
 
 	public enum ConnectionType {
@@ -1085,9 +1138,18 @@ namespace Idun {
 #endif
 		}
 
+		public async void discard_tunnel (Tunnel tunnel, Cancellable? cancellable) throws IOError {
 #if !MACOS
-		private void on_tunnel_lost () {
-			if (tunnel_request.future.ready)
+			if (tunnel_request == null || !tunnel_request.future.ready || tunnel_request.future.value != tunnel)
+				return;
+			tunnel_request = null;
+			yield tunnel.close (cancellable);
+#endif
+		}
+
+#if !MACOS
+		private void on_tunnel_lost (UsbmuxTunnel tunnel) {
+			if (tunnel_request != null && tunnel_request.future.ready && tunnel_request.future.value == tunnel)
 				tunnel_request = null;
 		}
 #endif

@@ -1,5 +1,10 @@
 namespace Idun.ServiceDirectoryTest {
 	public void add_tests () {
+		GLib.Test.add_func ("/ServiceDirectory/os-version", () => {
+			assert_true (new ServiceDirectory (make_handshake_body_with_os_version ("17.5.1")).query_os_version () == "17.5.1");
+			assert_null (new ServiceDirectory (make_handshake_body ()).query_os_version ());
+		});
+
 		GLib.Test.add_func ("/ServiceDirectory/service-without-properties", () => {
 			var directory = new ServiceDirectory (make_handshake_body ());
 
@@ -26,6 +31,18 @@ namespace Idun.ServiceDirectoryTest {
 				assert_not_reached ();
 			}
 		});
+	}
+
+	private Variant make_handshake_body_with_os_version (string version) {
+		var properties = new VariantBuilder (VariantType.VARDICT);
+		properties.add ("{sv}", "OSVersion", new Variant.string (version));
+		properties.add ("{sv}", "UniqueDeviceID", new Variant.string ("00008103-000564C011A0C01E"));
+
+		var body = new VariantBuilder (VariantType.VARDICT);
+		body.add ("{sv}", "MessageType", new Variant.string ("Handshake"));
+		body.add ("{sv}", "Services", new VariantBuilder (VariantType.VARDICT).end ());
+		body.add ("{sv}", "Properties", properties.end ());
+		return body.end ();
 	}
 
 	private Variant make_handshake_body () {

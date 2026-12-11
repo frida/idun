@@ -288,6 +288,16 @@ namespace Idun {
 			return tunnel;
 		}
 
+		private async void discard_tunnel (string udid, int64 opened_at, Cancellable? cancellable) throws IOError {
+			var device = devices[udid];
+			var tunnel = tunnels[udid];
+			if (device == null || tunnel == null || tunnel.opened_at != opened_at)
+				return;
+
+			tunnels.unset (udid);
+			yield device.discard_tunnel (tunnel, cancellable);
+		}
+
 		private async ServiceDirectory refresh_directory (string udid, Cancellable? cancellable) throws Efni.Error, IOError {
 			var tunnel = yield open_tunnel (udid, cancellable);
 			yield tunnel.refresh_discovery (cancellable);
@@ -435,6 +445,12 @@ namespace Idun {
 			public async Variant refresh_directory (string udid, Cancellable? cancellable, BusName? sender) throws GLib.Error {
 				server.track_bus_client (sender);
 				return Daemon.serialize_directory (yield server.refresh_directory (udid, cancellable));
+			}
+
+			public async void discard_tunnel (string udid, int64 opened_at, Cancellable? cancellable, BusName? sender)
+					throws GLib.Error {
+				server.track_bus_client (sender);
+				yield server.discard_tunnel (udid, opened_at, cancellable);
 			}
 
 #if WINDOWS
