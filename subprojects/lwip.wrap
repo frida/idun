@@ -1,6 +1,6 @@
 [wrap-git]
 url = https://github.com/frida-forks/lwip.git
-revision = a19ea68e864c6813f91f90d3a0334533a54fc465
+revision = a43b2f341177df98301406ba47c5431f99b06adf
 depth = 1
 
 [provide]
